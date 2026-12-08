@@ -3,8 +3,11 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { logger } from "hono/logger";
 import { env } from "./env.js";
+import { deploysRoutes } from "./routes/deploys.js";
+import { githubAppRoutes } from "./routes/github-app.js";
 import { healthRoutes } from "./routes/health.js";
 import { sitesRoutes } from "./routes/sites.js";
+import { webhookRoutes } from "./routes/webhooks.js";
 
 const app = new Hono();
 
@@ -19,19 +22,35 @@ app.use(
 
 app.route("/", healthRoutes);
 app.route("/", sitesRoutes);
+app.route("/", deploysRoutes);
+app.route("/", webhookRoutes);
+app.route("/", githubAppRoutes);
 
 app.get("/", (c) =>
   c.json({
     name: "naldify-api",
-    version: "0.0.1",
-    docs: "See README — stubs for sites/deploys + Redis Streams enqueue",
+    version: "0.1.0",
+    phase: 1,
+    githubStubMode: env.githubStubMode,
+    docs: "Postgres-backed sites/deploys, GitHub webhooks, SSE log stub",
   }),
 );
+
+app.onError((err, c) => {
+  console.error(err);
+  return c.json(
+    { error: "internal_error", message: err.message },
+    500,
+  );
+});
 
 app.notFound((c) => c.json({ error: "not_found" }, 404));
 
 serve({ fetch: app.fetch, port: env.port, hostname: env.host }, (info) => {
   console.log(`naldify-api listening on http://${info.address}:${info.port}`);
+  console.log(
+    `github stubMode=${env.githubStubMode} liveCredentials=${env.githubLive}`,
+  );
 });
 
 export default app;

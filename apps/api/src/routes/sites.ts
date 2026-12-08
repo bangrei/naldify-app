@@ -1,33 +1,25 @@
 import { Hono } from "hono";
-import type { Deploy, Site } from "@naldify/shared";
-import { enqueueBuildJob } from "../queue.js";
-
-/** In-memory stubs until Postgres-backed CRUD lands. */
-const stubSites: Site[] = [
-  {
-    id: "11111111-1111-4111-8111-111111111111",
-    accountId: "00000000-0000-4000-8000-000000000001",
-    name: "Demo Site",
-    slug: "demo",
-    repoFullName: "bangrei/naldify-demo",
-    defaultBranch: "main",
-    githubInstallationId: null,
-    currentDeployId: null,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-];
-
-const stubDeploys = new Map<string, Deploy[]>();
+import { env } from "../env.js";
+import {
+  createSite,
+  getSiteById,
+  listSites,
+} from "../repos/sites.js";
+import { listDeploysForSite } from "../repos/deploys.js";
+import {
+  createDeployAndEnqueue,
+  RateLimitError,
+} from "../services/create-deploy.js";
 
 export const sitesRoutes = new Hono();
 
-sitesRoutes.get("/v1/sites", (c) => {
-  return c.json({ sites: stubSites });
+sitesRoutes.get("/v1/sites", async (c) => {
+  const sites = await listSites();
+  return c.json({ sites });
 });
 
-sitesRoutes.get("/v1/sites/:id", (c) => {
-  const site = stubSites.find((s) => s.id === c.req.param("id"));
+sitesRoutes.get("/v1/sites/:id", async (c) => {
+  const site = await getSiteById(c.req.param("id"));
   if (!site) return c.json({ error: "site_not_found" }, 404);
   return c.json({ site });
 });
@@ -37,107 +29,79 @@ sitesRoutes.post("/v1/sites", async (c) => {
     name?: string;
     slug?: string;
     repoFullName?: string;
+    defaultBranch?: string;
+    githubInstallationId?: number;
+    accountId?: string;
   };
-  const now = new Date().toISOString();
-  const site: Site = {
-    id: crypto.randomUUID(),
-    accountId: "00000000-0000-4000-8000-000000000001",
-    name: body.name ?? "Untitled",
-    slug: body.slug ?? `site-${Date.now()}`,
-    repoFullName: body.repoFullName ?? null,
-    defaultBranch: "main",
-    githubInstallationId: null,
-    currentDeployId: null,
-    createdAt: now,
-    updatedAt: now,
-  };
-  stubSites.push(site);
-  return c.json({ site }, 201);
+
+  const name = body.name?.trim() || "Untitled";
+  const slug =
+    body.slug?.trim() ||
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") ||
+    `site-${Date.now()}`;
+
+  try {
+    const site = await createSite({
+      accountId: body.accountId ?? env.defaultAccountId,
+      name,
+      slug,
+      repoFullName: body.repoFullName ?? null,
+      defaultBranch: body.defaultBranch ?? "main",
+      githubInstallationId: body.githubInstallationId ?? null,
+    });
+    return c.json({ site }, 201);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (message.includes("unique") || message.includes("duplicate")) {
+      return c.json({ error: "site_conflict", message }, 409);
+    }
+    throw err;
+  }
 });
 
-sitesRoutes.get("/v1/sites/:id/deploys", (c) => {
-  const site = stubSites.find((s) => s.id === c.req.param("id"));
+sitesRoutes.get("/v1/sites/:id/deploys", async (c) => {
+  const site = await getSiteById(c.req.param("id"));
   if (!site) return c.json({ error: "site_not_found" }, 404);
-  return c.json({ deploys: stubDeploys.get(site.id) ?? [] });
+  const deploys = await listDeploysForSite(site.id);
+  return c.json({ deploys });
 });
 
 sitesRoutes.post("/v1/sites/:id/deploys", async (c) => {
-  const site = stubSites.find((s) => s.id === c.req.param("id"));
+  const site = await getSiteById(c.req.param("id"));
   if (!site) return c.json({ error: "site_not_found" }, 404);
 
   const body = (await c.req.json().catch(() => ({}))) as {
     commitSha?: string;
     branch?: string;
+    previewPr?: number;
   };
-
-  const now = new Date().toISOString();
-  const deploy: Deploy = {
-    id: crypto.randomUUID(),
-    siteId: site.id,
-    commitSha: body.commitSha ?? "0000000",
-    branch: body.branch ?? site.defaultBranch,
-    status: "queued",
-    publishPath: null,
-    isCurrent: false,
-    previewPr: null,
-    artifactKey: null,
-    errorMessage: null,
-    createdAt: now,
-    updatedAt: now,
-    finishedAt: null,
-  };
-
-  const list = stubDeploys.get(site.id) ?? [];
-  list.unshift(deploy);
-  stubDeploys.set(site.id, list);
-
-  const jobId = crypto.randomUUID();
-  let streamMessageId: string | null = null;
-  let enqueueError: string | null = null;
 
   try {
-    streamMessageId = await enqueueBuildJob({
-      jobId,
-      deployId: deploy.id,
-      siteId: site.id,
-      repoFullName: site.repoFullName,
-      commitSha: deploy.commitSha,
-      branch: deploy.branch,
-      enqueuedAt: now,
+    const result = await createDeployAndEnqueue({
+      site,
+      commitSha: body.commitSha ?? null,
+      branch: body.branch ?? site.defaultBranch,
+      previewPr: body.previewPr ?? null,
     });
-  } catch (err) {
-    enqueueError = err instanceof Error ? err.message : String(err);
-  }
-
-  return c.json(
-    {
-      deploy,
-      job: {
-        id: jobId,
-        streamMessageId,
-        enqueueError,
+    return c.json(
+      {
+        deploy: result.deploy,
+        job: {
+          id: result.job.id,
+          status: result.job.status,
+          streamMessageId: result.streamMessageId,
+          enqueueError: result.enqueueError,
+        },
       },
-    },
-    201,
-  );
-});
-
-sitesRoutes.post("/v1/deploys/:id/activate", (c) => {
-  // Stub: find deploy across sites and flip is_current flags in memory.
-  const deployId = c.req.param("id");
-  for (const [siteId, deploys] of stubDeploys) {
-    const target = deploys.find((d) => d.id === deployId);
-    if (!target) continue;
-    for (const d of deploys) {
-      d.isCurrent = d.id === deployId;
-      d.updatedAt = new Date().toISOString();
+      201,
+    );
+  } catch (err) {
+    if (err instanceof RateLimitError) {
+      return c.json({ error: "rate_limited", message: err.message }, 429);
     }
-    const site = stubSites.find((s) => s.id === siteId);
-    if (site) {
-      site.currentDeployId = deployId;
-      site.updatedAt = new Date().toISOString();
-    }
-    return c.json({ deploy: target, activated: true });
+    throw err;
   }
-  return c.json({ error: "deploy_not_found" }, 404);
 });
