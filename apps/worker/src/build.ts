@@ -13,6 +13,8 @@ export interface BuildResult {
   publishDir: string;
   /** Relative publish path recorded on the deploy */
   publishRelative: string;
+  /** Absolute path to functions dir (if present) */
+  functionsDir: string | null;
   buildMode: "docker" | "local-stub" | "static";
   command: string;
 }
@@ -60,14 +62,26 @@ export async function readNaldifyToml(
 export async function createStubSite(workDir: string): Promise<string> {
   const repoDir = path.join(workDir, "repo");
   await mkdir(path.join(repoDir, "dist"), { recursive: true });
+  await mkdir(path.join(repoDir, "functions"), { recursive: true });
   await writeFile(
     path.join(repoDir, "naldify.toml"),
-    `[build]\ncommand = "echo stub"\npublish = "dist"\n`,
+    `[build]\ncommand = "echo stub"\npublish = "dist"\nfunctions = "functions"\n`,
   );
   await writeFile(
     path.join(repoDir, "dist", "index.html"),
     `<!doctype html><html><head><meta charset="utf-8"><title>Naldify stub</title></head>
 <body><h1>Naldify local-stub build</h1><p>Generated ${new Date().toISOString()}</p></body></html>\n`,
+  );
+  await writeFile(
+    path.join(repoDir, "functions", "hello.js"),
+    `export default async function handler(req) {
+  return {
+    statusCode: 200,
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ok: true, message: "hello from naldify", method: req.method }),
+  };
+}
+`,
   );
   return repoDir;
 }
@@ -143,6 +157,7 @@ export async function runDockerBuild(
   return {
     publishDir,
     publishRelative: config.build.publish,
+    functionsDir: await resolveFunctionsDir(repoDir, config.build.functions),
     buildMode: "docker",
     command: config.build.command,
   };
@@ -170,9 +185,22 @@ export async function runLocalStubBuild(
   return {
     publishDir,
     publishRelative: config.build.publish,
+    functionsDir: await resolveFunctionsDir(repoDir, config.build.functions),
     buildMode: "local-stub",
     command: config.build.command,
   };
+}
+
+async function resolveFunctionsDir(
+  repoDir: string,
+  configured?: string,
+): Promise<string | null> {
+  const candidates = [configured, "functions"].filter(Boolean) as string[];
+  for (const rel of candidates) {
+    const abs = path.join(repoDir, rel);
+    if (await fileExists(abs)) return abs;
+  }
+  return null;
 }
 
 export async function runStaticOrBuild(
@@ -185,6 +213,7 @@ export async function runStaticOrBuild(
     return {
       publishDir: repoDir,
       publishRelative: ".",
+      functionsDir: await resolveFunctionsDir(repoDir),
       buildMode: "static",
       command: "(static)",
     };

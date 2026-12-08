@@ -71,6 +71,25 @@ export async function runBuildJob(
       env.maxArtifactBytes,
     );
 
+    const functionFiles: string[] = [];
+    if (built.functionsDir) {
+      onLog(`upload functions dir ${built.functionsDir}`);
+      const { readdir, readFile } = await import("node:fs/promises");
+      const { deployObjectKey } = await import("@naldify/storage");
+      const entries = await readdir(built.functionsDir);
+      for (const name of entries) {
+        if (!name.endsWith(".js") && !name.endsWith(".mjs")) continue;
+        const body = await readFile(path.join(built.functionsDir, name));
+        await store.putBytes(
+          deployObjectKey(job.siteId, job.deployId, `functions/${name}`),
+          body,
+          "application/javascript",
+        );
+        functionFiles.push(name);
+      }
+      onLog(`functions uploaded: ${functionFiles.join(", ") || "(none)"}`);
+    }
+
     const manifest: DeployManifest = {
       siteId: job.siteId,
       deployId: job.deployId,

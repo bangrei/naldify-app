@@ -89,6 +89,11 @@ export async function createDeployAndEnqueue(
   return { deploy, job, streamMessageId, enqueueError };
 }
 
-export function deployPreviewUrl(deployId: string): string {
-  return env.deployUrlTemplate.replace("{id}", deployId);
+export function deployPreviewUrl(
+  deployId: string,
+  siteSlug = "site",
+): string {
+  return env.deployUrlTemplate
+    .replace("{id}", deployId)
+    .replace("{slug}", siteSlug);
 }

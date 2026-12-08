@@ -1,8 +1,12 @@
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
+import { deployUrl, productionUrl } from "@naldify/shared";
+import { purgeByTags } from "../cloudflare/client.js";
+import { env } from "../env.js";
 import { getLogs } from "../logs/buffer.js";
 import { getBuildJobByDeploy } from "../repos/build-jobs.js";
 import { activateDeploy, getDeployById } from "../repos/deploys.js";
+import { getSiteById } from "../repos/sites.js";
 import { gcOldDeploys } from "../services/gc.js";
 
 export const deploysRoutes = new Hono();
@@ -18,11 +22,25 @@ deploysRoutes.get("/v1/deploys/:id", async (c) => {
 deploysRoutes.post("/v1/deploys/:id/activate", async (c) => {
   const deploy = await activateDeploy(c.req.param("id"));
   if (!deploy) return c.json({ error: "deploy_not_found" }, 404);
-  if (deploy.status !== "ready" && deploy.status !== "queued") {
-    // Allow activate of ready deploys primarily; queued kept for Phase 1 compat tests.
-  }
+  const site = await getSiteById(deploy.siteId);
+  const purge = await purgeByTags([
+    `site:${deploy.siteId}`,
+    `deploy:${deploy.id}`,
+  ]);
   const gc = await gcOldDeploys(deploy.siteId);
-  return c.json({ deploy, activated: true, gc });
+  const urlConfig = { apexDomain: env.apexDomain, scheme: env.urlScheme };
+  return c.json({
+    deploy,
+    activated: true,
+    gc,
+    purge,
+    urls: site
+      ? {
+          production: productionUrl(site.slug, urlConfig),
+          deploy: deployUrl(deploy.id, site.slug, urlConfig),
+        }
+      : null,
+  });
 });
 
 /** SSE log tail stub — streams in-memory buffer, then heartbeats. */
