@@ -32,6 +32,13 @@ export const env = {
     process.env.DEPLOY_URL_TEMPLATE ??
     "https://deploy-{id}.naldify.app",
   buildsPerSitePerMinute: Number(process.env.BUILDS_PER_SITE_PER_MINUTE ?? 10),
+  retainDeploys: Number(process.env.RETAIN_DEPLOYS ?? 10),
+  workerSharedSecret:
+    process.env.WORKER_SHARED_SECRET?.trim() || "dev-worker-secret",
+  autoActivateProduction: bool(
+    process.env.AUTO_ACTIVATE_PRODUCTION,
+    true,
+  ),
 
   // GitHub App
   githubAppId,

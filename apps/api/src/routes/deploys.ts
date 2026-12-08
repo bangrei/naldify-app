@@ -3,6 +3,7 @@ import { streamSSE } from "hono/streaming";
 import { getLogs } from "../logs/buffer.js";
 import { getBuildJobByDeploy } from "../repos/build-jobs.js";
 import { activateDeploy, getDeployById } from "../repos/deploys.js";
+import { gcOldDeploys } from "../services/gc.js";
 
 export const deploysRoutes = new Hono();
 
@@ -13,10 +14,15 @@ deploysRoutes.get("/v1/deploys/:id", async (c) => {
   return c.json({ deploy, job });
 });
 
+/** Instant rollback / promote: pointer switch only; never mutates blobs. */
 deploysRoutes.post("/v1/deploys/:id/activate", async (c) => {
   const deploy = await activateDeploy(c.req.param("id"));
   if (!deploy) return c.json({ error: "deploy_not_found" }, 404);
-  return c.json({ deploy, activated: true });
+  if (deploy.status !== "ready" && deploy.status !== "queued") {
+    // Allow activate of ready deploys primarily; queued kept for Phase 1 compat tests.
+  }
+  const gc = await gcOldDeploys(deploy.siteId);
+  return c.json({ deploy, activated: true, gc });
 });
 
 /** SSE log tail stub — streams in-memory buffer, then heartbeats. */

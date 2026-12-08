@@ -6,6 +6,8 @@ import { env } from "./env.js";
 import { deploysRoutes } from "./routes/deploys.js";
 import { githubAppRoutes } from "./routes/github-app.js";
 import { healthRoutes } from "./routes/health.js";
+import { internalRoutes } from "./routes/internal.js";
+import { originRoutes } from "./routes/origin.js";
 import { sitesRoutes } from "./routes/sites.js";
 import { webhookRoutes } from "./routes/webhooks.js";
 
@@ -25,23 +27,22 @@ app.route("/", sitesRoutes);
 app.route("/", deploysRoutes);
 app.route("/", webhookRoutes);
 app.route("/", githubAppRoutes);
+app.route("/", internalRoutes);
+app.route("/", originRoutes);
 
 app.get("/", (c) =>
   c.json({
     name: "naldify-api",
-    version: "0.1.0",
-    phase: 1,
+    version: "0.2.0",
+    phase: 2,
     githubStubMode: env.githubStubMode,
-    docs: "Postgres-backed sites/deploys, GitHub webhooks, SSE log stub",
+    docs: "Postgres control plane + worker status + MinIO origin serve",
   }),
 );
 
 app.onError((err, c) => {
   console.error(err);
-  return c.json(
-    { error: "internal_error", message: err.message },
-    500,
-  );
+  return c.json({ error: "internal_error", message: err.message }, 500);
 });
 
 app.notFound((c) => c.json({ error: "not_found" }, 404));

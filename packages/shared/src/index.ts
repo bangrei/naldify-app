@@ -20,5 +20,8 @@ export {
   NALDIFY_TOML_KNOWN_BUILD_KEYS,
 } from "./naldify-toml.js";
 
+export type { WorkerJobReport, DeployManifest } from "./worker-api.js";
+
 export const BUILD_JOBS_STREAM = "build.jobs";
 export const BUILD_JOBS_GROUP = "build-workers";
+export const DEFAULT_RETAIN_DEPLOYS = 10;
