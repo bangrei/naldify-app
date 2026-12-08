@@ -1,4 +1,5 @@
 import type { WorkerJobReport } from "@naldify/shared";
+import { purgeByTags } from "../cloudflare/client.js";
 import { appendLog } from "../logs/buffer.js";
 import { env } from "../env.js";
 import { updateBuildJob, getBuildJobById } from "../repos/build-jobs.js";
@@ -69,10 +70,20 @@ export async function applyWorkerReport(report: WorkerJobReport) {
     deployStatus === "ready" &&
     deploy.previewPr == null;
 
+  let purge = null as Awaited<ReturnType<typeof purgeByTags>> | null;
+
   if (shouldActivate) {
     deploy = (await activateDeploy(report.deployId)) ?? deploy;
     activated = true;
     appendLog(report.deployId, "activated as production current");
+    purge = await purgeByTags([
+      `site:${report.siteId}`,
+      `deploy:${report.deployId}`,
+    ]);
+    appendLog(
+      report.deployId,
+      `cdn purge tags site:${report.siteId} deploy:${report.deployId} stub=${purge.stub}`,
+    );
     gc = await gcOldDeploys(report.siteId);
     if (gc.purged.length) {
       appendLog(
@@ -88,5 +99,6 @@ export async function applyWorkerReport(report: WorkerJobReport) {
     deploy,
     activated,
     gc,
+    purge,
   };
 }

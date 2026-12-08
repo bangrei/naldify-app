@@ -4,6 +4,7 @@ import { cors } from "hono/cors";
 import { logger } from "hono/logger";
 import { env } from "./env.js";
 import { deploysRoutes } from "./routes/deploys.js";
+import { domainsRoutes } from "./routes/domains.js";
 import { githubAppRoutes } from "./routes/github-app.js";
 import { healthRoutes } from "./routes/health.js";
 import { internalRoutes } from "./routes/internal.js";
@@ -25,6 +26,7 @@ app.use(
 app.route("/", healthRoutes);
 app.route("/", sitesRoutes);
 app.route("/", deploysRoutes);
+app.route("/", domainsRoutes);
 app.route("/", webhookRoutes);
 app.route("/", githubAppRoutes);
 app.route("/", internalRoutes);
@@ -33,10 +35,12 @@ app.route("/", originRoutes);
 app.get("/", (c) =>
   c.json({
     name: "naldify-api",
-    version: "0.2.0",
-    phase: 2,
+    version: "0.3.0",
+    phase: 3,
     githubStubMode: env.githubStubMode,
-    docs: "Postgres control plane + worker status + MinIO origin serve",
+    cloudflareStubMode: env.cloudflareStubMode,
+    apexDomain: env.apexDomain,
+    docs: "CDN/TLS stubs, cache purge, Node functions at /.naldify/functions/*",
   }),
 );
 
@@ -50,7 +54,7 @@ app.notFound((c) => c.json({ error: "not_found" }, 404));
 serve({ fetch: app.fetch, port: env.port, hostname: env.host }, (info) => {
   console.log(`naldify-api listening on http://${info.address}:${info.port}`);
   console.log(
-    `github stubMode=${env.githubStubMode} liveCredentials=${env.githubLive}`,
+    `github stub=${env.githubStubMode} cloudflare stub=${env.cloudflareStubMode} functionsDocker=${env.functionsUseDocker}`,
   );
 });
 
