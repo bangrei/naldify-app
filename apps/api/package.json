@@ -12,6 +12,7 @@
   "dependencies": {
     "@hono/node-server": "^1.14.3",
     "@naldify/shared": "workspace:*",
+    "@naldify/storage": "workspace:*",
     "hono": "^4.7.10",
     "ioredis": "^5.6.1",
     "jose": "^6.0.11",

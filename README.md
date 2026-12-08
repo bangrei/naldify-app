@@ -2,127 +2,83 @@
 
 TypeScript MVP for a Netlify-like platform: GitHub → Docker builds → static publish + Node functions.
 
-**Stack:** pnpm workspaces · Hono API · Node workers · Next.js dashboard · Postgres 16 · Redis Streams
+**Stack:** pnpm workspaces · Hono API · Node workers · Next.js dashboard · Postgres 16 · Redis Streams · MinIO (S3)
 
 ## Monorepo layout
 
 | Path | Role |
 |---|---|
-| `apps/api` | Hono control plane (Phase 1): Postgres sites/deploys, webhooks, SSE log stub |
-| `apps/worker` | Claims `build.jobs` stream messages; placeholder clone/build/upload |
-| `apps/dashboard` | Next.js App Router: login placeholder, sites list |
-| `packages/shared` | Shared types + `naldify.toml` schema helpers |
+| `apps/api` | Control plane + worker callbacks + MinIO origin serve |
+| `apps/worker` | Claim jobs, clone/build (Docker or local stub), upload artifacts |
+| `apps/dashboard` | Next.js App Router stubs |
+| `packages/shared` | Shared types + `naldify.toml` schema |
+| `packages/storage` | S3/MinIO artifact client + key layout |
 | `db/migrations` | SQL migrations |
-| `docker-compose.yml` | Postgres 16 + Redis |
-| `examples/naldify.toml` | Sample site config |
-
-## Prerequisites
-
-- Node.js 20+
-- [pnpm](https://pnpm.io/) 10+
-- Docker + Docker Compose (for Postgres/Redis)
+| `docker-compose.yml` | Postgres 16 + Redis + MinIO |
 
 ## Local run
 
 ```bash
-# 1) Install
 pnpm install
-
-# 2) Start Postgres + Redis
-docker compose up -d
-
-# 3) Apply migrations
-cp .env.example .env   # optional; defaults match compose
+docker compose up -d          # Postgres, Redis, MinIO (+ bucket init)
 pnpm migrate
-
-# 4) Build shared types, then run services (separate terminals)
 pnpm --filter @naldify/shared build
-pnpm dev:api         # http://localhost:8787
-pnpm dev:worker      # claims jobs from Redis Streams
-pnpm dev:dashboard   # http://localhost:3000
+pnpm --filter @naldify/storage build
+pnpm dev:api                  # :8787
+pnpm dev:worker               # claims build.jobs
+pnpm dev:dashboard            # :3000
 ```
 
-Without GitHub App credentials the API runs in **stub mode**: webhook HMAC is skipped, Checks API / PR comments are logged instead of calling GitHub.
+### Build modes (`WORKER_BUILD_MODE`)
 
-### Smoke checks
+| Mode | Behavior |
+|---|---|
+| `auto` (default) | Docker when available; otherwise **local stub** |
+| `docker` | Require Docker (`node:20-bookworm` with CPU/mem limits) |
+| `stub` | Skip clone/Docker; generate a fixture `dist/` and upload |
+
+When Docker is not available on the host, use `WORKER_BUILD_MODE=stub` (or leave `auto`). This is the supported local path without a Docker daemon.
+
+### Smoke
 
 ```bash
-curl -s http://localhost:8787/health | jq
-curl -s http://localhost:8787/v1/sites | jq
-
-# Manual deploy (persisted + enqueued)
+# Create deploy → worker builds (stub) → activates production → origin serves HTML
 curl -s -X POST http://localhost:8787/v1/sites/11111111-1111-4111-8111-111111111111/deploys \
   -H 'content-type: application/json' \
-  -d '{"commitSha":"abc1234","branch":"main"}' | jq
+  -d '{"commitSha":"abc","branch":"main"}' | jq
 
-# Activate (atomic pointer switch)
-# curl -s -X POST http://localhost:8787/v1/deploys/<deploy-id>/activate | jq
-
-# SSE log stub
-# curl -N http://localhost:8787/v1/deploys/<deploy-id>/logs
-
-# Stub GitHub install callback
-curl -s -X POST http://localhost:8787/github/app/callback \
-  -H 'content-type: application/json' \
-  -d '{"installation_id":12345678}' | jq
-
-# Stub push webhook (no signature required in stub mode)
-curl -s -X POST http://localhost:8787/webhooks/github \
-  -H 'content-type: application/json' \
-  -H 'x-github-event: push' \
-  -d '{"ref":"refs/heads/main","after":"deadbeef","repository":{"full_name":"bangrei/naldify-demo"},"installation":{"id":12345678}}' | jq
+# After worker finishes:
+curl -s http://localhost:8787/origin/by-slug/demo | head
+# Rollback / pointer switch:
+# curl -s -X POST http://localhost:8787/v1/deploys/<prev-id>/activate | jq
 ```
 
-## API surface (Phase 1)
+## Artifact layout
 
 ```
-GET    /health
-GET    /ready
-POST   /v1/sites
-GET    /v1/sites
-GET    /v1/sites/{id}
-GET    /v1/sites/{id}/deploys
-POST   /v1/sites/{id}/deploys          → persist + Redis Streams enqueue
-GET    /v1/deploys/{id}
-POST   /v1/deploys/{id}/activate       → atomic current pointer
-GET    /v1/deploys/{id}/logs           → SSE log tail stub
-POST   /webhooks/github                → push / pull_request / installation
-GET    /github/app/install
-GET|POST /github/app/callback
-GET    /github/app/status
-GET    /v1/github/installations
+s3://naldify-artifacts/sites/{siteId}/deploys/{deployId}/
+  files/...          # immutable publish tree
+  manifest.json
+  logs.txt
 ```
+
+Activate / rollback only updates DB pointers (`sites.current_deploy_id`, `deploy_aliases`, `deploys.is_current`) — blobs are never mutated. Last **N=10** ready production deploys are retained; older ones are GC'd (objects deleted, status `purged`).
+
+## Worker → API
+
+`POST /v1/internal/jobs/:id/status` with header `x-naldify-worker-secret` updates `build_jobs` + `deploys`, optionally activates production, and runs GC.
 
 ## GitHub App secrets
 
-Documented in [`.env.example`](.env.example):
+See `.env.example` (`GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_WEBHOOK_SECRET`, `GITHUB_APP_SLUG`, OAuth client vars). Stub mode when credentials are missing.
 
-| Variable | Purpose |
-|---|---|
-| `GITHUB_APP_ID` | GitHub App ID |
-| `GITHUB_APP_PRIVATE_KEY` | App PEM (use `\n` for newlines) |
-| `GITHUB_WEBHOOK_SECRET` | HMAC for `X-Hub-Signature-256` |
-| `GITHUB_APP_SLUG` | Used for install redirect URL |
-| `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | OAuth (dashboard login; reserved) |
-| `GITHUB_STUB_MODE` | Force stub/live (`true`/`false`); defaults to stub when App ID+key missing |
-
-**App permissions (live):** Contents read, Metadata, Pull requests write (comments), Checks write, Webhooks.
-
-Webhook events: `push`, `pull_request`, `installation`, `installation_repositories`, `ping`.
-
-## What’s stubbed / deferred
+## Phase status
 
 | Area | Status |
 |---|---|
-| Sites / deploys / build_jobs | **Persisted in Postgres** |
-| Deploy enqueue | Redis Streams `build.jobs` |
-| Deploy activate | Transactional pointer + `deploy_aliases` |
-| SSE logs | In-memory buffer (not object storage) |
-| GitHub Checks / PR comments | Live when credentials set; otherwise console stubs |
-| Worker pipeline | Clone/build/upload still placeholders |
-| Dashboard login | Placeholder (no OAuth session yet) |
-| Cloudflare / R2 / Terraform | Not implemented |
-
-## Migrations
-
-SQL files in `db/migrations/` are applied in lexical order by `pnpm migrate`. Applied IDs are recorded in `schema_migrations`.
+| Sites/deploys/build_jobs | Postgres |
+| Redis Streams queue | Yes |
+| Worker build + MinIO upload | Yes (Docker or stub) |
+| Atomic publish + GC + rollback | Yes |
+| Origin serve from artifacts | Yes (`/origin/by-slug`, `/origin/by-deploy`) |
+| Cloudflare / R2 prod / Terraform | Not yet |

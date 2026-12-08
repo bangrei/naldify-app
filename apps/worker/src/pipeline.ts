@@ -1,28 +1,137 @@
-import type { BuildJobMessage } from "@naldify/shared";
+import { rm } from "node:fs/promises";
+import path from "node:path";
+import type { BuildJobMessage, DeployManifest } from "@naldify/shared";
+import {
+  createArtifactStoreFromEnv,
+  deployLogsKey,
+  deployManifestKey,
+  deployPrefix,
+} from "@naldify/storage";
+import { appendRemoteLog, reportJob } from "./api-client.js";
+import { prepareWorkspace } from "./clone.js";
+import { runStaticOrBuild } from "./build.js";
+import { env } from "./env.js";
 
-/**
- * Placeholder build pipeline.
- * Real impl: clone via GitHub installation token → read naldify.toml →
- * Docker build → upload artifact+logs to R2/S3 → report status.
- */
-export async function runPlaceholderBuild(
+export async function runBuildJob(
   job: BuildJobMessage,
   workerId: string,
 ): Promise<void> {
-  console.log(`[${workerId}] claim job=${job.jobId} deploy=${job.deployId}`);
+  const logLines: string[] = [];
+  const onLog = (line: string) => {
+    const stamped = `[${new Date().toISOString()}] ${line}`;
+    logLines.push(stamped);
+    console.log(`[${workerId}] ${line}`);
+    void appendRemoteLog(job.deployId, line);
+  };
 
-  console.log(`[${workerId}] stub: clone ${job.repoFullName ?? "(no repo)"}@${job.commitSha ?? "unknown"}`);
-  await sleep(200);
+  onLog(
+    `claim job=${job.jobId} deploy=${job.deployId} mode=${env.effectiveBuildMode}`,
+  );
 
-  console.log(`[${workerId}] stub: docker build (placeholder)`);
-  await sleep(200);
+  await reportJob({
+    jobId: job.jobId,
+    deployId: job.deployId,
+    siteId: job.siteId,
+    workerId,
+    status: "claimed",
+    deployStatus: "queued",
+  });
 
-  console.log(`[${workerId}] stub: upload artifact + logs to object storage`);
-  await sleep(100);
+  await reportJob({
+    jobId: job.jobId,
+    deployId: job.deployId,
+    siteId: job.siteId,
+    workerId,
+    status: "running",
+    deployStatus: "building",
+  });
 
-  console.log(`[${workerId}] stub: mark deploy ready (not persisted yet)`);
-}
+  const workRoot = path.join(env.workDir, job.deployId);
+  const store = createArtifactStoreFromEnv();
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+  try {
+    await store.ensureBucket();
+    const repoDir = await prepareWorkspace(job, workRoot, onLog);
+    const built = await runStaticOrBuild(repoDir, onLog);
+
+    await reportJob({
+      jobId: job.jobId,
+      deployId: job.deployId,
+      siteId: job.siteId,
+      workerId,
+      status: "running",
+      deployStatus: "uploading",
+    });
+
+    onLog(`upload publish dir → ${deployPrefix(job.siteId, job.deployId)}`);
+    const uploaded = await store.uploadPublishDir(
+      job.siteId,
+      job.deployId,
+      built.publishDir,
+      env.maxArtifactBytes,
+    );
+
+    const manifest: DeployManifest = {
+      siteId: job.siteId,
+      deployId: job.deployId,
+      publishPath: built.publishRelative,
+      files: uploaded.files,
+      bytes: uploaded.bytes,
+      builtAt: new Date().toISOString(),
+      buildMode: built.buildMode,
+    };
+    await store.putBytes(
+      deployManifestKey(job.siteId, job.deployId),
+      JSON.stringify(manifest, null, 2),
+      "application/json",
+    );
+
+    const logKey = deployLogsKey(job.siteId, job.deployId);
+    await store.putBytes(logKey, logLines.join("\n") + "\n", "text/plain");
+
+    const artifactKey = deployPrefix(job.siteId, job.deployId);
+    onLog(`upload complete files=${uploaded.files.length} bytes=${uploaded.bytes}`);
+
+    await reportJob({
+      jobId: job.jobId,
+      deployId: job.deployId,
+      siteId: job.siteId,
+      workerId,
+      status: "succeeded",
+      deployStatus: "ready",
+      artifactKey,
+      logObjectKey: logKey,
+      publishPath: built.publishRelative,
+      activateOnReady: true,
+      files: uploaded.files,
+      bytes: uploaded.bytes,
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    onLog(`FAILED: ${message}`);
+    try {
+      await store.ensureBucket();
+      await store.putBytes(
+        deployLogsKey(job.siteId, job.deployId),
+        logLines.join("\n") + "\n",
+        "text/plain",
+      );
+    } catch {
+      /* ignore */
+    }
+    await reportJob({
+      jobId: job.jobId,
+      deployId: job.deployId,
+      siteId: job.siteId,
+      workerId,
+      status: "failed",
+      deployStatus: "failed",
+      errorMessage: message,
+      logObjectKey: deployLogsKey(job.siteId, job.deployId),
+      activateOnReady: false,
+    });
+    throw err;
+  } finally {
+    await rm(workRoot, { recursive: true, force: true }).catch(() => undefined);
+  }
 }

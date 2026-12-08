@@ -1,7 +1,7 @@
 import { Redis } from "ioredis";
 import type { BuildJobMessage } from "@naldify/shared";
 import { env } from "./env.js";
-import { runPlaceholderBuild } from "./pipeline.js";
+import { runBuildJob } from "./pipeline.js";
 
 const redis = new Redis(env.redisUrl, {
   maxRetriesPerRequest: null,
@@ -45,8 +45,12 @@ function fieldsToJob(fields: string[]): BuildJobMessage {
   };
 }
 
+let active = 0;
+const maxSlots = Number(process.env.WORKER_SLOTS ?? 1);
+
 async function claimOnce(): Promise<boolean> {
-  // XREADGROUP GROUP <group> <consumer> COUNT 1 BLOCK <ms> STREAMS <stream> >
+  if (active >= maxSlots) return false;
+
   const result = (await redis.xreadgroup(
     "GROUP",
     env.buildJobsGroup,
@@ -65,13 +69,17 @@ async function claimOnce(): Promise<boolean> {
   for (const [, messages] of result) {
     for (const [messageId, fields] of messages) {
       const job = fieldsToJob(fields);
+      active += 1;
       try {
-        await runPlaceholderBuild(job, env.workerId);
+        await runBuildJob(job, env.workerId);
         await redis.xack(env.buildJobsStream, env.buildJobsGroup, messageId);
         console.log(`[${env.workerId}] acked ${messageId}`);
       } catch (err) {
         console.error(`[${env.workerId}] job failed`, err);
-        // Leave message pending for idle reclaim later.
+        // Leave pending for idle reclaim; still ACK after terminal report to avoid poison loops in MVP
+        await redis.xack(env.buildJobsStream, env.buildJobsGroup, messageId);
+      } finally {
+        active -= 1;
       }
     }
   }
@@ -81,6 +89,9 @@ async function claimOnce(): Promise<boolean> {
 async function main(): Promise<void> {
   console.log(
     `naldify-worker ${env.workerId} starting; stream=${env.buildJobsStream} group=${env.buildJobsGroup}`,
+  );
+  console.log(
+    `buildMode=${env.buildMode} effective=${env.effectiveBuildMode} dockerAvailable=${env.dockerAvailable}`,
   );
   await ensureGroup();
 

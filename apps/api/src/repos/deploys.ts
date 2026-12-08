@@ -49,17 +49,43 @@ export async function createDeploy(
 export async function updateDeployStatus(
   id: string,
   status: DeployStatus,
-  extra: { errorMessage?: string | null; finishedAt?: boolean } = {},
+  extra: {
+    errorMessage?: string | null;
+    finishedAt?: boolean;
+    artifactKey?: string | null;
+    publishPath?: string | null;
+  } = {},
 ): Promise<Deploy | null> {
   const result = await pool.query<DeployRow>(
     `UPDATE deploys
      SET status = $2,
          error_message = COALESCE($3, error_message),
+         artifact_key = COALESCE($5, artifact_key),
+         publish_path = COALESCE($6, publish_path),
          finished_at = CASE WHEN $4 THEN now() ELSE finished_at END,
          updated_at = now()
      WHERE id = $1
      RETURNING *`,
-    [id, status, extra.errorMessage ?? null, extra.finishedAt ?? false],
+    [
+      id,
+      status,
+      extra.errorMessage ?? null,
+      extra.finishedAt ?? false,
+      extra.artifactKey ?? null,
+      extra.publishPath ?? null,
+    ],
+  );
+  const row = result.rows[0];
+  return row ? mapDeploy(row) : null;
+}
+
+export async function markDeployPurged(id: string): Promise<Deploy | null> {
+  const result = await pool.query<DeployRow>(
+    `UPDATE deploys
+     SET status = 'purged', updated_at = now()
+     WHERE id = $1
+     RETURNING *`,
+    [id],
   );
   const row = result.rows[0];
   return row ? mapDeploy(row) : null;
