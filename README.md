@@ -16,6 +16,17 @@ pnpm dev:api && pnpm dev:worker && pnpm dev:dashboard
 
 Without Docker: `WORKER_BUILD_MODE=stub`. Without Cloudflare tokens: CDN/TLS runs in **stub mode**; MinIO origin still works.
 
+### Dashboard (Phase 4)
+
+Open http://localhost:3000 → **Login**.
+
+- **Stub/dev:** if `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` are unset, use **Continue as ops (dev stub)**.
+- **Live OAuth:** set those env vars (+ `DASHBOARD_SESSION_SECRET`, `NEXT_PUBLIC_APP_URL`) and use **Continue with GitHub**.
+
+Protected routes under `/sites` require a session cookie. Mutating calls go through `/api/proxy/*` (401 when logged out).
+
+Screens: site list, create/connect site, trigger deploy, SSE live logs, rollback/activate, custom domain attach.
+
 ### Smoke
 
 ```bash
@@ -77,4 +88,5 @@ sites/{siteId}/deploys/{deployId}/
 | Cloudflare custom hostnames / purge | Stub or live |
 | Default `*.naldify.app` URLs | Yes |
 | Node functions route | Yes (local child or Docker) |
-| Dashboard OAuth / Terraform | Not yet |
+| Dashboard (login, sites, deploy, logs, domains) | Yes (OAuth or stub) |
+| Production Terraform | Not yet |

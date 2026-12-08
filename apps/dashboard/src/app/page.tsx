@@ -1,20 +1,36 @@
 import Link from "next/link";
+import { getSession } from "@/lib/session";
 
-export default function HomePage() {
+export default async function HomePage() {
+  const session = await getSession();
+
   return (
     <>
       <h1>Control plane</h1>
       <p className="lede">
-        Local MVP dashboard stub. Connect sites, trigger deploys, and manage
-        domains once the API and GitHub App are wired.
+        Connect a GitHub repo, trigger deploys, watch logs, roll back, and
+        attach custom domains — against the local TypeScript API.
       </p>
       <div className="panel">
-        <p style={{ margin: "0 0 1rem" }}>
-          Auth, live logs, and real GitHub installs are not implemented yet.
-        </p>
-        <Link className="btn btn-primary" href="/sites">
-          View sites
-        </Link>
+        {session ? (
+          <>
+            <p style={{ marginTop: 0 }}>
+              Signed in as <strong>{session.login}</strong> ({session.mode}).
+            </p>
+            <Link className="btn btn-primary" href="/sites">
+              View sites
+            </Link>
+          </>
+        ) : (
+          <>
+            <p style={{ marginTop: 0 }}>
+              Sign in to create sites and mutate deploys.
+            </p>
+            <Link className="btn btn-primary" href="/login">
+              Login
+            </Link>
+          </>
+        )}
       </div>
     </>
   );
