@@ -1,0 +1,34 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: naldify-postgres
+    environment:
+      POSTGRES_USER: naldify
+      POSTGRES_PASSWORD: naldify
+      POSTGRES_DB: naldify
+    ports:
+      - "5432:5432"
+    volumes:
+      - naldify_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U naldify -d naldify"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: naldify-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - naldify_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  naldify_pg_data:
+  naldify_redis_data:
