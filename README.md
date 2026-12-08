@@ -8,13 +8,13 @@ TypeScript MVP for a Netlify-like platform: GitHub → Docker builds → static 
 
 ```bash
 pnpm install
-docker compose up -d          # Postgres, Redis, MinIO
+docker compose up -d --build  # Postgres, Redis, MinIO (built from GitHub binaries)
 pnpm migrate
 pnpm --filter @naldify/shared build && pnpm --filter @naldify/storage build
 pnpm dev:api && pnpm dev:worker && pnpm dev:dashboard
 ```
 
-Without Docker: `WORKER_BUILD_MODE=stub`. Without Cloudflare tokens: CDN/TLS runs in **stub mode**; MinIO origin still works.
+MinIO images are built from `docker/minio` + `docker/mc` (Docker Hub `minio/*` images are no longer public). Without a Docker daemon for **builds**: `WORKER_BUILD_MODE=stub`. Without Cloudflare tokens: CDN/TLS runs in **stub mode**; MinIO origin still works.
 
 ### Dashboard (Phase 4)
 
@@ -79,6 +79,20 @@ sites/{siteId}/deploys/{deployId}/
   logs.txt
 ```
 
+## Observability (Phase 5)
+
+- `GET /v1/metrics` — JSON baseline: deploy latency, queue depth, build success rate, function errors, custom-hostname / purge counters, abuse caps
+- `GET /metrics` — Prometheus text exposition of the same gauges/counters
+- CDN hit ratio is `null` locally (needs Cloudflare analytics)
+
+## Dogfood acceptance
+
+```bash
+chmod +x scripts/dogfood-acceptance.sh
+# with API + worker running:
+./scripts/dogfood-acceptance.sh
+```
+
 ## Phase status
 
 | Area | Status |
@@ -89,4 +103,5 @@ sites/{siteId}/deploys/{deployId}/
 | Default `*.naldify.app` URLs | Yes |
 | Node functions route | Yes (local child or Docker) |
 | Dashboard (login, sites, deploy, logs, domains) | Yes (OAuth or stub) |
+| Observability baseline + dogfood script | Yes |
 | Production Terraform | Not yet |

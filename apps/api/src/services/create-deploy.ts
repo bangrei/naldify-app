@@ -1,6 +1,7 @@
 import type { BuildJob, Deploy, Site } from "@naldify/shared";
 import { env } from "../env.js";
 import { appendLog } from "../logs/buffer.js";
+import { recordRateLimitedDeploy } from "../observability/metrics.js";
 import { enqueueBuildJob } from "../queue.js";
 import { createBuildJob, setBuildJobStreamMessage } from "../repos/build-jobs.js";
 import { countRecentDeploys, createDeploy } from "../repos/deploys.js";
@@ -32,6 +33,7 @@ export async function createDeployAndEnqueue(
 ): Promise<CreateDeployResult> {
   const recent = await countRecentDeploys(input.site.id, 60_000);
   if (recent >= env.buildsPerSitePerMinute) {
+    recordRateLimitedDeploy();
     throw new RateLimitError(
       `rate_limit: max ${env.buildsPerSitePerMinute} builds/min for this site`,
     );

@@ -9,6 +9,7 @@
     "dev:worker": "pnpm --filter @naldify/worker dev",
     "dev:dashboard": "pnpm --filter @naldify/dashboard dev",
     "migrate": "tsx scripts/migrate.ts",
+    "dogfood": "bash scripts/dogfood-acceptance.sh",
     "typecheck": "pnpm -r run typecheck"
   },
   "devDependencies": {

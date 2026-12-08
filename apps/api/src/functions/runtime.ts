@@ -1,8 +1,10 @@
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdir, writeFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { createArtifactStoreFromEnv, deployObjectKey } from "@naldify/storage";
 import { env } from "../env.js";
+import { recordFunctionInvoke } from "../observability/metrics.js";
 
 export interface FunctionInvokeResult {
   status: number;
@@ -57,7 +59,13 @@ export async function invokeFunction(input: {
   const warmKey = `${input.deployId}:${input.name}`;
   const coldStart = !warmed.has(warmKey);
   const started = Date.now();
-  const workDir = path.join(env.functionsWorkDir, input.deployId, input.name);
+  // Per-invocation directory avoids concurrent rm races on shared _runner.mjs.
+  const workDir = path.join(
+    env.functionsWorkDir,
+    input.deployId,
+    input.name,
+    `inv-${randomUUID()}`,
+  );
 
   try {
     const store = createArtifactStoreFromEnv();
@@ -82,12 +90,14 @@ export async function invokeFunction(input: {
       }
     }
     if (!source) {
+      const durationMs = Date.now() - started;
+      recordFunctionInvoke({ ok: false, durationMs });
       return {
         status: 404,
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ error: "function_not_found", name: input.name }),
         coldStart,
-        durationMs: Date.now() - started,
+        durationMs,
         stubContainer: true,
       };
     }
@@ -112,10 +122,14 @@ export async function invokeFunction(input: {
       : await runInNodeChild(runnerPath, payload);
 
     warmed.add(warmKey);
+    const durationMs = Date.now() - started;
+    const timeout = result.status === 504;
+    const ok = result.status < 400;
+    recordFunctionInvoke({ ok, timeout, durationMs });
     return {
       ...result,
       coldStart,
-      durationMs: Date.now() - started,
+      durationMs,
       stubContainer: !env.functionsUseDocker,
       headers: {
         ...result.headers,
@@ -125,10 +139,13 @@ export async function invokeFunction(input: {
         "cache-control": "private, no-store",
       },
     };
+  } catch (err) {
+    const durationMs = Date.now() - started;
+    recordFunctionInvoke({ ok: false, durationMs });
+    throw err;
   } finally {
     releaseSlot(input.siteId);
-    // Keep warm files for cold-start reduction; best-effort cleanup of runner only
-    void rm(path.join(workDir, "_runner.mjs"), { force: true });
+    void rm(workDir, { recursive: true, force: true });
   }
 }
 

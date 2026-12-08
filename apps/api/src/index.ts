@@ -8,6 +8,7 @@ import { domainsRoutes } from "./routes/domains.js";
 import { githubAppRoutes } from "./routes/github-app.js";
 import { healthRoutes } from "./routes/health.js";
 import { internalRoutes } from "./routes/internal.js";
+import { metricsRoutes } from "./routes/metrics.js";
 import { originRoutes } from "./routes/origin.js";
 import { sitesRoutes } from "./routes/sites.js";
 import { webhookRoutes } from "./routes/webhooks.js";
@@ -24,6 +25,7 @@ app.use(
 );
 
 app.route("/", healthRoutes);
+app.route("/", metricsRoutes);
 app.route("/", sitesRoutes);
 app.route("/", deploysRoutes);
 app.route("/", domainsRoutes);
@@ -35,12 +37,12 @@ app.route("/", originRoutes);
 app.get("/", (c) =>
   c.json({
     name: "naldify-api",
-    version: "0.3.0",
-    phase: 3,
+    version: "0.5.0",
+    phase: 5,
     githubStubMode: env.githubStubMode,
     cloudflareStubMode: env.cloudflareStubMode,
     apexDomain: env.apexDomain,
-    docs: "CDN/TLS stubs, cache purge, Node functions at /.naldify/functions/*",
+    docs: "Phase 5 dogfood: metrics, functions, CDN stubs, atomic publish",
   }),
 );
 

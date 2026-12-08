@@ -1,4 +1,8 @@
 import { env } from "../env.js";
+import {
+  recordCustomHostname,
+  recordPurge,
+} from "../observability/metrics.js";
 
 export interface CustomHostnameResult {
   stub: boolean;
@@ -43,6 +47,7 @@ export async function ensureCustomHostname(
 ): Promise<CustomHostnameResult> {
   if (!cfConfigured()) {
     console.log("[cloudflare-stub] ensureCustomHostname", hostname);
+    recordCustomHostname(true);
     return {
       stub: true,
       hostname,
@@ -78,6 +83,7 @@ export async function ensureCustomHostname(
     const msg = data.errors?.map((e) => e.message).join("; ") ?? res.statusText;
     // Idempotent: already exists
     if (msg.toLowerCase().includes("already exists") || res.status === 409) {
+      recordCustomHostname(true);
       return {
         stub: false,
         hostname,
@@ -87,6 +93,7 @@ export async function ensureCustomHostname(
         message: msg,
       };
     }
+    recordCustomHostname(false);
     return {
       stub: false,
       hostname,
@@ -97,6 +104,7 @@ export async function ensureCustomHostname(
     };
   }
 
+  recordCustomHostname(true);
   return {
     stub: false,
     hostname,
@@ -114,6 +122,7 @@ export async function purgeByTags(tags: string[]): Promise<PurgeResult> {
 
   if (!cfConfigured()) {
     console.log("[cloudflare-stub] purgeByTags", tags);
+    recordPurge(true);
     return {
       stub: true,
       tags,
@@ -131,6 +140,7 @@ export async function purgeByTags(tags: string[]): Promise<PurgeResult> {
     errors?: { message: string }[];
   };
   if (!res.ok || !data.success) {
+    recordPurge(false);
     return {
       stub: false,
       tags,
@@ -138,6 +148,7 @@ export async function purgeByTags(tags: string[]): Promise<PurgeResult> {
       message: data.errors?.map((e) => e.message).join("; ") ?? res.statusText,
     };
   }
+  recordPurge(true);
   return { stub: false, tags, success: true };
 }
 
