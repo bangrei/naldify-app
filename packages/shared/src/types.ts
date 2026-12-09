@@ -51,6 +51,8 @@ export interface Deploy {
   previewPr: number | null;
   artifactKey: string | null;
   errorMessage: string | null;
+  githubCheckRunId: string | null;
+  githubPrCommentId: string | null;
   createdAt: string;
   updatedAt: string;
   finishedAt: string | null;
@@ -61,6 +63,8 @@ export interface Domain {
   siteId: string;
   hostname: string;
   status: DomainStatus;
+  cloudflareHostnameId: string | null;
+  sslStatus: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -98,5 +102,7 @@ export interface BuildJobMessage {
   repoFullName: string | null;
   commitSha: string | null;
   branch: string | null;
+  /** GitHub App installation id for clone auth (optional). */
+  githubInstallationId?: number | null;
   enqueuedAt: string;
 }

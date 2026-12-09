@@ -5,7 +5,9 @@ import { env } from "../env.js";
 import { updateBuildJob, getBuildJobById } from "../repos/build-jobs.js";
 import { getDeployById, updateDeployStatus } from "../repos/deploys.js";
 import { activateDeploy } from "../repos/deploys.js";
+import { getSiteById } from "../repos/sites.js";
 import { gcOldDeploys } from "./gc.js";
+import { finalizeGithubDeployStatus } from "./github-status.js";
 
 export async function applyWorkerReport(report: WorkerJobReport) {
   const job = await getBuildJobById(report.jobId);
@@ -90,6 +92,22 @@ export async function applyWorkerReport(report: WorkerJobReport) {
         report.deployId,
         `gc purged ${gc.purged.length} old deploys (${gc.deletedObjects} objects)`,
       );
+    }
+  }
+
+  const terminal =
+    report.status === "succeeded" || report.status === "failed";
+  if (terminal) {
+    const site = await getSiteById(report.siteId);
+    if (site) {
+      await finalizeGithubDeployStatus({
+        site,
+        deploy,
+        success: report.status === "succeeded",
+        errorMessage: report.errorMessage,
+      });
+      // refresh deploy after github meta writes
+      deploy = (await getDeployById(report.deployId)) ?? deploy;
     }
   }
 

@@ -37,3 +37,28 @@ export async function appendRemoteLog(
     console.warn("appendRemoteLog failed", err);
   }
 }
+
+/** Ask the API to mint a short-lived GitHub App installation token. */
+export async function fetchInstallationToken(
+  installationId: number,
+): Promise<{ token: string; stub: boolean } | null> {
+  try {
+    const res = await workerFetch(`/v1/internal/github/installation-token`, {
+      method: "POST",
+      body: JSON.stringify({ installationId }),
+    });
+    if (!res.ok) {
+      const text = await res.text();
+      console.warn("installation token failed", res.status, text);
+      return null;
+    }
+    const data = (await res.json()) as { token: string; stub?: boolean };
+    if (!data.token || data.token === "stub-installation-token") {
+      return { token: data.token, stub: true };
+    }
+    return { token: data.token, stub: Boolean(data.stub) };
+  } catch (err) {
+    console.warn("fetchInstallationToken failed", err);
+    return null;
+  }
+}

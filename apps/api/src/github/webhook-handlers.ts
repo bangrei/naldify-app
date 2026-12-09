@@ -3,11 +3,12 @@ import { env } from "../env.js";
 import { appendLog } from "../logs/buffer.js";
 import { getSiteByRepo, updateSiteInstallation } from "../repos/sites.js";
 import { upsertInstallation } from "../repos/installations.js";
+import { updateDeployGithubMeta } from "../repos/deploys.js";
 import {
   createDeployAndEnqueue,
   deployPreviewUrl,
 } from "../services/create-deploy.js";
-import { commentPreviewUrl, createCheckRun } from "./client.js";
+import { commentPreviewUrl, createOrUpdateCheckRun } from "./client.js";
 
 function splitRepo(fullName: string): { owner: string; repo: string } {
   const [owner, repo] = fullName.split("/");
@@ -18,25 +19,30 @@ async function maybeCheck(
   site: Site,
   commitSha: string,
   deployId: string,
-): Promise<void> {
-  if (!site.githubInstallationId || !site.repoFullName || !commitSha) return;
+): Promise<string | number | null> {
+  if (!site.githubInstallationId || !site.repoFullName || !commitSha) return null;
   const { owner, repo } = splitRepo(site.repoFullName);
   try {
-    await createCheckRun({
+    const check = await createOrUpdateCheckRun({
       owner,
       repo,
       headSha: commitSha,
       installationId: site.githubInstallationId,
       status: "queued",
-      detailsUrl: deployPreviewUrl(deployId),
+      detailsUrl: deployPreviewUrl(deployId, site.slug),
       title: "Build queued",
       summary: `Deploy \`${deployId}\` enqueued.`,
     });
+    await updateDeployGithubMeta(deployId, {
+      githubCheckRunId: check.id,
+    });
+    return check.id;
   } catch (err) {
     appendLog(
       deployId,
       `check_run error: ${err instanceof Error ? err.message : String(err)}`,
     );
+    return null;
   }
 }
 
@@ -127,16 +133,20 @@ export async function handlePullRequestEvent(payload: {
   if (site.githubInstallationId && site.repoFullName) {
     const { owner, repo } = splitRepo(site.repoFullName);
     try {
-      await commentPreviewUrl({
+      const comment = await commentPreviewUrl({
         owner,
         repo,
         pullNumber: prNumber,
         installationId: site.githubInstallationId,
         deployId: result.deploy.id,
+        siteSlug: site.slug,
+      });
+      await updateDeployGithubMeta(result.deploy.id, {
+        githubPrCommentId: comment.commentId,
       });
       appendLog(
         result.deploy.id,
-        `preview comment → ${deployPreviewUrl(result.deploy.id)}`,
+        `preview comment ${comment.updated ? "updated" : "created"} → ${deployPreviewUrl(result.deploy.id, site.slug)}`,
       );
     } catch (err) {
       appendLog(
@@ -160,7 +170,6 @@ export async function handleInstallationEvent(payload: {
   if (!installationId) return { handled: false, reason: "missing_installation" };
 
   if (payload.action === "deleted" || payload.action === "suspend") {
-    // Keep row; mark suspended via upsert with suspended handled lightly for MVP.
     console.log("[github] installation", payload.action, installationId);
     return { handled: true, reason: payload.action };
   }

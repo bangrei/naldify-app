@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import type { BuildJobMessage } from "@naldify/shared";
+import { fetchInstallationToken } from "./api-client.js";
 import { env } from "./env.js";
 import { createStubSite } from "./build.js";
 
@@ -22,6 +23,30 @@ function run(
     child.on("error", reject);
     child.on("close", (code) => resolve(code ?? 1));
   });
+}
+
+async function resolveCloneToken(
+  job: BuildJobMessage,
+  onLog: (line: string) => void,
+): Promise<string | null> {
+  if (env.githubToken) {
+    onLog("using GITHUB_TOKEN for clone auth");
+    return env.githubToken;
+  }
+  if (job.githubInstallationId) {
+    onLog(
+      `requesting installation token for installation ${job.githubInstallationId}`,
+    );
+    const minted = await fetchInstallationToken(job.githubInstallationId);
+    if (minted && !minted.stub && minted.token) {
+      onLog("using GitHub App installation token for clone auth");
+      return minted.token;
+    }
+    if (minted?.stub) {
+      onLog("installation token stub — clone will use unauthenticated HTTPS");
+    }
+  }
+  return null;
 }
 
 /**
@@ -45,8 +70,9 @@ export async function prepareWorkspace(
   }
 
   const repoDir = path.join(workRoot, "repo");
-  const auth = env.githubToken
-    ? `https://x-access-token:${env.githubToken}@github.com/${job.repoFullName}.git`
+  const token = await resolveCloneToken(job, onLog);
+  const auth = token
+    ? `https://x-access-token:${token}@github.com/${job.repoFullName}.git`
     : `https://github.com/${job.repoFullName}.git`;
 
   onLog(`git clone --depth ${env.cloneDepth} ${job.repoFullName}`);

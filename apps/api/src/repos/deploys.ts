@@ -79,6 +79,30 @@ export async function updateDeployStatus(
   return row ? mapDeploy(row) : null;
 }
 
+export async function updateDeployGithubMeta(
+  id: string,
+  meta: {
+    githubCheckRunId?: string | number | null;
+    githubPrCommentId?: string | number | null;
+  },
+): Promise<Deploy | null> {
+  const result = await pool.query<DeployRow>(
+    `UPDATE deploys
+     SET github_check_run_id = COALESCE($2, github_check_run_id),
+         github_pr_comment_id = COALESCE($3, github_pr_comment_id),
+         updated_at = now()
+     WHERE id = $1
+     RETURNING *`,
+    [
+      id,
+      meta.githubCheckRunId != null ? String(meta.githubCheckRunId) : null,
+      meta.githubPrCommentId != null ? String(meta.githubPrCommentId) : null,
+    ],
+  );
+  const row = result.rows[0];
+  return row ? mapDeploy(row) : null;
+}
+
 export async function markDeployPurged(id: string): Promise<Deploy | null> {
   const result = await pool.query<DeployRow>(
     `UPDATE deploys

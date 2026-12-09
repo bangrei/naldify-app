@@ -154,8 +154,8 @@ async function resolveDeploy(
 
   const domain = await getDomainByHostname(host.split(":")[0] ?? host);
   if (!domain) return { error: "unknown_host", status: 404 };
-  if (domain.status !== "active" && domain.status !== "pending") {
-    // Allow pending in stub/local so MinIO origin still works without Cloudflare TLS
+  // Live Cloudflare: only route active hostnames. Stub/local allows pending.
+  if (domain.status !== "active") {
     if (!env.cloudflareStubMode) {
       return { error: "domain_not_active", status: 403 };
     }

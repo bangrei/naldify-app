@@ -77,6 +77,12 @@ need "rollback restores D1" "[[ '$CUR2' == '$D1' ]]"
 FN_RB=$(curl -sf "$API/origin/by-slug/demo/.naldify/functions/hello")
 need "rollback function bundle" "echo '$FN_RB' | grep -q 'hello from naldify'"
 
+echo "== GitHub / Cloudflare status (stub without secrets) =="
+GH_STATUS=$(curl -sf "$API/github/app/status")
+need "github app status stub" "echo '$GH_STATUS' | grep -q '\"stubMode\":true'"
+CF_PROBE=$(curl -sf "$API/cloudflare/probe")
+need "cloudflare probe stub" "echo '$CF_PROBE' | grep -q '\"stub\":true'"
+
 echo "== PR preview webhook (stub Checks + comment) =="
 PR=$(curl -sf -X POST "$API/webhooks/github" \
   -H 'content-type: application/json' \
@@ -86,6 +92,14 @@ PR=$(curl -sf -X POST "$API/webhooks/github" \
 need "PR webhook handled" "echo '$PR' | grep -q '\"handled\":true'"
 PR_ID=$(echo "$PR" | python3 -c 'import sys,json; print(json.load(sys.stdin).get("deployId",""))')
 need "PR deploy id" "[[ -n '$PR_ID' ]]"
+
+PR2=$(curl -sf -X POST "$API/webhooks/github" \
+  -H 'content-type: application/json' \
+  -H 'x-github-event: pull_request' \
+  -H 'x-github-delivery: dogfood-script-pr-sync' \
+  -d '{"action":"synchronize","number":77,"pull_request":{"number":77,"head":{"sha":"pr77b","ref":"feat"}},"repository":{"full_name":"bangrei/naldify-demo"},"installation":{"id":999}}')
+PR2_ID=$(echo "$PR2" | python3 -c 'import sys,json; print(json.load(sys.stdin).get("deployId",""))')
+need "PR synchronize new deploy" "[[ -n '$PR2_ID' && '$PR2_ID' != '$PR_ID' ]]"
 
 echo "== push webhook =="
 PUSH=$(curl -sf -X POST "$API/webhooks/github" \
@@ -98,11 +112,14 @@ need "push webhook handled" "echo '$PUSH' | grep -q '\"handled\":true'"
 echo "== custom domain HTTPS stub =="
 DOM=$(curl -sf -X POST "$API/v1/sites/$SITE/domains" \
   -H 'content-type: application/json' \
-  -d "{\"hostname\":\"dogfood-$(date +%s).example\"}")
+  -d "{\"hostname\":\"dogfood-$(date +%s).example.test\"}")
 need "domain attach stub" "echo '$DOM' | grep -q '\"stub\":true'"
 HOST=$(echo "$DOM" | python3 -c 'import sys,json; print(json.load(sys.stdin)["domain"]["hostname"])')
+DOM_ID=$(echo "$DOM" | python3 -c 'import sys,json; print(json.load(sys.stdin)["domain"]["id"])')
 HOST_BODY=$(curl -sf "$API/origin/host/" -H "Host: $HOST")
 need "custom host origin route" "echo '$HOST_BODY' | grep -q 'Naldify'"
+REFRESH=$(curl -sf -X POST "$API/v1/domains/$DOM_ID/refresh")
+need "domain refresh stub" "echo '$REFRESH' | grep -q '\"stub\":true'"
 
 echo "== rate limit =="
 RL_HIT=0

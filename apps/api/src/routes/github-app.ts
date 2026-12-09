@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { env } from "../env.js";
-import { githubAppInstallUrl } from "../github/client.js";
+import { githubAppInstallUrl, githubAppStatus } from "../github/client.js";
 import {
   listInstallations,
   upsertInstallation,
@@ -9,20 +9,7 @@ import {
 export const githubAppRoutes = new Hono();
 
 githubAppRoutes.get("/github/app/status", (c) => {
-  return c.json({
-    stubMode: env.githubStubMode,
-    liveCredentials: env.githubLive,
-    appSlugConfigured: Boolean(env.githubAppSlug),
-    webhookSecretConfigured: Boolean(env.githubWebhookSecret),
-    requiredEnv: [
-      "GITHUB_APP_ID",
-      "GITHUB_APP_PRIVATE_KEY",
-      "GITHUB_WEBHOOK_SECRET",
-      "GITHUB_APP_SLUG",
-      "GITHUB_CLIENT_ID",
-      "GITHUB_CLIENT_SECRET",
-    ],
-  });
+  return c.json(githubAppStatus());
 });
 
 /** Start GitHub App install — redirects when slug is set, else stub JSON/HTML. */
@@ -40,6 +27,7 @@ githubAppRoutes.get("/github/app/install", (c) => {
       message:
         "Set GITHUB_APP_SLUG to enable redirect to GitHub App install. In stub mode, POST /github/app/callback with installation_id.",
       callback: `${env.publicBaseUrl}/github/app/callback`,
+      setupUrl: `${env.publicBaseUrl}/github/app/install`,
       example: {
         installation_id: 12345678,
         setup_action: "install",
