@@ -78,6 +78,7 @@ export async function createDeployAndEnqueue(
       repoFullName: input.site.repoFullName,
       commitSha: deploy.commitSha,
       branch: deploy.branch,
+      githubInstallationId: input.site.githubInstallationId,
       enqueuedAt: new Date().toISOString(),
     });
     const updated = await setBuildJobStreamMessage(job.id, streamMessageId);

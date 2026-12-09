@@ -37,12 +37,12 @@ app.route("/", originRoutes);
 app.get("/", (c) =>
   c.json({
     name: "naldify-api",
-    version: "0.5.0",
+    version: "0.6.0",
     phase: 5,
     githubStubMode: env.githubStubMode,
     cloudflareStubMode: env.cloudflareStubMode,
     apexDomain: env.apexDomain,
-    docs: "Phase 5 dogfood: metrics, functions, CDN stubs, atomic publish",
+    docs: "GitHub App + Cloudflare live paths (stub without secrets)",
   }),
 );
 

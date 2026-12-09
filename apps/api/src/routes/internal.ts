@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { WorkerJobReport } from "@naldify/shared";
 import { env } from "../env.js";
+import { createInstallationToken } from "../github/client.js";
 import { applyWorkerReport } from "../services/worker-report.js";
 import { appendLog } from "../logs/buffer.js";
 
@@ -39,4 +40,33 @@ internalRoutes.post("/v1/internal/deploys/:id/logs", async (c) => {
   if (!body.line) return c.json({ error: "missing_line" }, 400);
   appendLog(c.req.param("id"), body.line);
   return c.json({ ok: true });
+});
+
+/**
+ * Mint a GitHub App installation token for private-repo clones.
+ * Workers call this instead of holding a long-lived PAT.
+ */
+internalRoutes.post("/v1/internal/github/installation-token", async (c) => {
+  if (!authorizeWorker(c)) {
+    return c.json({ error: "unauthorized" }, 401);
+  }
+  const body = (await c.req.json().catch(() => ({}))) as {
+    installationId?: number;
+  };
+  const installationId = Number(body.installationId ?? 0);
+  if (!Number.isFinite(installationId) || installationId <= 0) {
+    return c.json({ error: "missing_installation_id" }, 400);
+  }
+  try {
+    const token = await createInstallationToken(installationId);
+    return c.json(token);
+  } catch (err) {
+    return c.json(
+      {
+        error: "installation_token_failed",
+        message: err instanceof Error ? err.message : String(err),
+      },
+      502,
+    );
+  }
 });

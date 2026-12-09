@@ -40,6 +40,8 @@ export interface DeployRow {
   preview_pr: number | null;
   artifact_key: string | null;
   error_message: string | null;
+  github_check_run_id?: string | number | null;
+  github_pr_comment_id?: string | number | null;
   created_at: Date | string;
   updated_at: Date | string;
   finished_at: Date | string | null;
@@ -99,6 +101,14 @@ export function mapDeploy(row: DeployRow): Deploy {
     previewPr: row.preview_pr,
     artifactKey: row.artifact_key,
     errorMessage: row.error_message,
+    githubCheckRunId:
+      row.github_check_run_id == null
+        ? null
+        : String(row.github_check_run_id),
+    githubPrCommentId:
+      row.github_pr_comment_id == null
+        ? null
+        : String(row.github_pr_comment_id),
     createdAt: isoRequired(row.created_at),
     updatedAt: isoRequired(row.updated_at),
     finishedAt: iso(row.finished_at),
