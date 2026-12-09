@@ -1,0 +1,24 @@
+# Local OpenTofu / Terraform state & plans (never commit)
+# Keep .terraform.lock.hcl in git for reproducible provider versions.
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Secrets / local tfvars (use terraform.tfvars.example as template)
+*.auto.tfvars
+*.auto.tfvars.json
+terraform.tfvars
+terraform.tfvars.json
+secrets.tfvars
+*.pem
+*.key
+.env
+.env.*
+!*.example

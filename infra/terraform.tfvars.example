@@ -1,0 +1,42 @@
+# Copy to terraform.tfvars (gitignored) or pass -var / TF_VAR_*.
+# Never commit real secrets.
+
+project_name = "naldify"
+environment  = "mvp"
+aws_region   = "us-east-1"
+
+vpc_cidr             = "10.42.0.0/16"
+availability_zones   = ["us-east-1a", "us-east-1b"]
+enable_nat_gateway   = true
+
+# Data stores
+postgres_instance_class = "db.t4g.micro"
+postgres_db_name        = "naldify"
+postgres_username       = "naldify"
+# postgres_password     = "set-via-TF_VAR_postgres_password-or-omit-for-random"
+
+redis_node_type = "cache.t4g.micro"
+
+# Artifacts: R2 preferred when CDN is Cloudflare
+use_cloudflare_r2     = true
+artifact_bucket_name  = "naldify-artifacts"
+cloudflare_account_id = "00000000000000000000000000000000"
+cloudflare_zone_id    = "" # or set explicitly; empty → lookup by zone_name
+cloudflare_zone_name  = "naldify.app"
+
+# Compute sketches (set false to plan only networking + data + R2/S3)
+create_compute               = true
+control_plane_desired_count  = 2
+control_plane_cpu            = 2048
+control_plane_memory         = 4096
+worker_desired_count         = 2
+worker_cpu                   = 4096
+worker_memory                = 8192
+functions_desired_count      = 1
+functions_cpu                = 2048
+functions_memory             = 4096
+
+# Replace after CI publishes real images
+# container_image_api       = "123456789012.dkr.ecr.us-east-1.amazonaws.com/naldify-api:latest"
+# container_image_worker    = "123456789012.dkr.ecr.us-east-1.amazonaws.com/naldify-worker:latest"
+# container_image_functions = "123456789012.dkr.ecr.us-east-1.amazonaws.com/naldify-functions:latest"

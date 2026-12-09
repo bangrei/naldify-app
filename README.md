@@ -14,6 +14,10 @@ pnpm --filter @naldify/shared build && pnpm --filter @naldify/storage build
 pnpm dev:api && pnpm dev:worker && pnpm dev:dashboard
 ```
 
+## Cloud infra (Phase 0)
+
+OpenTofu/Terraform scaffold lives in [`infra/`](./infra/). Default providers: **AWS** (VPC, RDS Postgres 16, ElastiCache Redis, ECS sketches) + **Cloudflare** (R2 artifacts, zone/API token vars). Live `apply` is optional; see [`infra/README.md`](./infra/README.md). No secrets are committed.
+
 MinIO images are built from `docker/minio` + `docker/mc` (Docker Hub `minio/*` images are no longer public). Without a Docker daemon for **builds**: `WORKER_BUILD_MODE=stub`. Without Cloudflare tokens: CDN/TLS runs in **stub mode**; MinIO origin still works.
 
 ### Dashboard (Phase 4)
@@ -104,4 +108,4 @@ chmod +x scripts/dogfood-acceptance.sh
 | Node functions route | Yes (local child or Docker) |
 | Dashboard (login, sites, deploy, logs, domains) | Yes (OAuth or stub) |
 | Observability baseline + dogfood script | Yes |
-| Production Terraform | Not yet |
+| Production OpenTofu/Terraform (Phase 0) | Scaffold in [`infra/`](./infra/) (AWS + Cloudflare; apply optional) |
