@@ -1,6 +1,6 @@
 # Local OpenTofu / Terraform state & plans (never commit)
+# Keep .terraform.lock.hcl in git for reproducible provider versions.
 .terraform/
-.terraform.lock.hcl
 *.tfstate
 *.tfstate.*
 *.tfplan
